@@ -70,8 +70,7 @@ BFS and DFS are search algorithms; in this project, they are implemented iterati
 ## Project files
 
 ```text
-Main.java            Swing UI, maze generation, BFS, DFS, drawing, and metrics
-AlgorithmLogic.java  Standalone educational reference for the algorithms; not used by the game
-run.bat              Compiles Main.java and launches the program
-README.md            Project and lesson documentation
+Main.java   Swing UI, maze generation, BFS, DFS, drawing, and metrics
+run.bat     Compiles Main.java and launches the program
+README.md   Project and lesson documentation
 ```
