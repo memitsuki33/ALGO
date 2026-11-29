@@ -24,8 +24,12 @@ import java.util.ArrayList;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.PriorityQueue;
 import java.util.Queue;
 import java.util.Random;
 import java.util.Set;
@@ -66,6 +70,9 @@ public class Main extends JFrame {
     private static final String GAME_SCREEN = "game";
     private static final int SEARCH_TIMING_WARMUP_RUNS = 1;
     private static final int SEARCH_TIMING_SAMPLE_RUNS = 5;
+    private static final String[] ALGORITHMS = {
+        "BFS", "DFS", "BIDIRECTIONAL BFS", "GREEDY BEST-FIRST", "DIJKSTRA", "A*"
+    };
 
     static {
         UIManager.put("swing.aatext", Boolean.FALSE);
@@ -83,10 +90,15 @@ public class Main extends JFrame {
     private final JLabel visitedLabel = new JLabel("Visited Cells: --");
     private final JLabel memoryLabel = new JLabel("Memory Allocated: --");
     private final JLabel pathLabel = new JLabel("Path Length: --");
+    private final JLabel pathCostLabel = new JLabel("Path Cost: --");
     private final JLabel statusLabel = new JLabel("Generate a maze or select a size.");
     private final JButton generateButton = new JButton("Generate Maze");
     private final JButton bfsButton = new JButton("Solve with BFS");
     private final JButton dfsButton = new JButton("Solve with DFS");
+    private final JButton bidirectionalButton = new JButton("Bidirectional BFS");
+    private final JButton greedyButton = new JButton("Greedy Best-First");
+    private final JButton dijkstraButton = new JButton("Solve with Dijkstra");
+    private final JButton aStarButton = new JButton("Solve with A*");
     private final JButton musicButton = new JButton("Music: On");
     private final JComboBox<Integer> menuSizeCombo = new JComboBox<Integer>(
             new Integer[] {5, 10, 20, 30, 50});
@@ -95,13 +107,13 @@ public class Main extends JFrame {
     private final JPanel screens = new JPanel(screenLayout);
 
     private char[][] maze;
+    private int[][] terrainCosts;
     private Timer animationTimer;
     private Timer pathWalkTimer;
     private boolean mazeCompleted;
     private String completionMethod = "MANUAL";
     private SwingWorker<RunResult, Void> activeWorker;
-    private RunResult bfsRunResult;
-    private RunResult dfsRunResult;
+    private final Map<String, RunResult> runResults = new HashMap<String, RunResult>();
     private volatile Process musicProcess;
     private volatile File musicStopSignal;
     private volatile File musicPauseSignal;
@@ -114,6 +126,10 @@ public class Main extends JFrame {
     private Clip dfsSound;
     private Clip bfsSearchSound;
     private Clip dfsSearchSound;
+    private Clip bidirectionalSearchSound;
+    private Clip greedySearchSound;
+    private Clip dijkstraSearchSound;
+    private Clip aStarSearchSound;
     private Clip activeSearchSound;
     private File activeSearchDuckSignal;
 
@@ -144,6 +160,10 @@ public class Main extends JFrame {
                 closeSound(dfsSound);
                 closeSound(bfsSearchSound);
                 closeSound(dfsSearchSound);
+                closeSound(bidirectionalSearchSound);
+                closeSound(greedySearchSound);
+                closeSound(dijkstraSearchSound);
+                closeSound(aStarSearchSound);
             }
         });
         startMusic();
@@ -191,16 +211,28 @@ public class Main extends JFrame {
         styleButton(generateButton, new Color(160, 101, 42), TEXT_COLOR);
         styleButton(bfsButton, new Color(42, 112, 132), TEXT_COLOR);
         styleButton(dfsButton, new Color(91, 73, 132), TEXT_COLOR);
+        styleButton(bidirectionalButton, new Color(37, 105, 91), TEXT_COLOR);
+        styleButton(greedyButton, new Color(126, 91, 43), TEXT_COLOR);
+        styleButton(dijkstraButton, new Color(111, 76, 126), TEXT_COLOR);
+        styleButton(aStarButton, new Color(53, 100, 145), TEXT_COLOR);
         addControl(controlStack, sizeLabel, 0);
         controlStack.add(Box.createVerticalStrut(8));
         addControl(controlStack, sizeCombo, 40);
         controlStack.add(Box.createVerticalStrut(18));
         addControl(controlStack, generateButton, 46);
-        controlStack.add(Box.createVerticalStrut(10));
-        addControl(controlStack, bfsButton, 46);
-        controlStack.add(Box.createVerticalStrut(10));
-        addControl(controlStack, dfsButton, 46);
-        controlStack.add(Box.createVerticalStrut(18));
+        controlStack.add(Box.createVerticalStrut(7));
+        addControl(controlStack, bfsButton, 40);
+        controlStack.add(Box.createVerticalStrut(6));
+        addControl(controlStack, dfsButton, 40);
+        controlStack.add(Box.createVerticalStrut(6));
+        addControl(controlStack, bidirectionalButton, 40);
+        controlStack.add(Box.createVerticalStrut(6));
+        addControl(controlStack, greedyButton, 40);
+        controlStack.add(Box.createVerticalStrut(6));
+        addControl(controlStack, dijkstraButton, 40);
+        controlStack.add(Box.createVerticalStrut(6));
+        addControl(controlStack, aStarButton, 40);
+        controlStack.add(Box.createVerticalStrut(12));
         styleButton(musicButton, new Color(105, 62, 42), TEXT_COLOR);
         addControl(controlStack, musicButton, 42);
         controlPanel.add(controlHeading, BorderLayout.NORTH);
@@ -240,6 +272,8 @@ public class Main extends JFrame {
         metricsStack.add(createMetricCard(memoryLabel, new Color(64, 54, 91)));
         metricsStack.add(Box.createVerticalStrut(12));
         metricsStack.add(createMetricCard(pathLabel, new Color(112, 78, 28)));
+        metricsStack.add(Box.createVerticalStrut(12));
+        metricsStack.add(createMetricCard(pathCostLabel, new Color(91, 70, 38)));
         metricsPanel.add(metricsStack, BorderLayout.CENTER);
 
         JPanel playfieldBackdrop = new JPanel();
@@ -283,6 +317,10 @@ public class Main extends JFrame {
         dfsButton.addActionListener(event -> {
             solve("DFS");
         });
+        bidirectionalButton.addActionListener(event -> solve("BIDIRECTIONAL BFS"));
+        greedyButton.addActionListener(event -> solve("GREEDY BEST-FIRST"));
+        dijkstraButton.addActionListener(event -> solve("DIJKSTRA"));
+        aStarButton.addActionListener(event -> solve("A*"));
         installMovementKeys();
 
         appPanel.add(workspace, BorderLayout.CENTER);
@@ -404,8 +442,8 @@ public class Main extends JFrame {
         title.setFont(new Font(UI_FONT, Font.BOLD, 15));
         title.setForeground(TEXT_COLOR);
         JLabel description = new JLabel(
-                "<html><div style='width:205px'>Use W A S D or the arrow keys to reach "
-                + "the exit. Brick walls block movement.</div></html>");
+                "<html><div style='width:205px'>Use W A S D or the arrow keys to move. "
+                + "Colored floors have higher travel costs.</div></html>");
         description.setFont(new Font(UI_FONT, Font.BOLD, 14));
         description.setForeground(MUTED_TEXT);
         note.add(title, BorderLayout.NORTH);
@@ -735,7 +773,19 @@ public class Main extends JFrame {
     /** Plays the selected search cue in a loop and lowers the background music. */
     private void startAlgorithmLoop(String algorithm) {
         stopAlgorithmLoop();
-        activeSearchSound = "BFS".equals(algorithm) ? bfsSearchSound : dfsSearchSound;
+        if ("BFS".equals(algorithm)) {
+            activeSearchSound = bfsSearchSound;
+        } else if ("DFS".equals(algorithm)) {
+            activeSearchSound = dfsSearchSound;
+        } else if ("BIDIRECTIONAL BFS".equals(algorithm)) {
+            activeSearchSound = bidirectionalSearchSound;
+        } else if ("GREEDY BEST-FIRST".equals(algorithm)) {
+            activeSearchSound = greedySearchSound;
+        } else if ("DIJKSTRA".equals(algorithm)) {
+            activeSearchSound = dijkstraSearchSound;
+        } else {
+            activeSearchSound = aStarSearchSound;
+        }
         if (activeSearchSound != null) {
             activeSearchSound.stop();
             activeSearchSound.setFramePosition(0);
@@ -788,6 +838,10 @@ public class Main extends JFrame {
         dfsSound = createArcadeCueClip(new int[] {760, 540, 680, 440});
         bfsSearchSound = createArcadeCueClip(new int[] {600, 760, 880, 720});
         dfsSearchSound = createArcadeCueClip(new int[] {760, 620, 500, 680});
+        bidirectionalSearchSound = createArcadeCueClip(new int[] {440, 660, 880, 660});
+        greedySearchSound = createArcadeCueClip(new int[] {880, 660, 740, 520});
+        dijkstraSearchSound = createArcadeCueClip(new int[] {520, 620, 720, 820});
+        aStarSearchSound = createArcadeCueClip(new int[] {660, 880, 740, 990});
     }
 
     /** Synthesizes a short sequence of notes and returns it as an audio clip. */
@@ -865,7 +919,8 @@ public class Main extends JFrame {
     private void playSound(Clip sound) {
         if (sound != null) {
             Clip[] sounds = {movementSound, buttonSound, bfsSound, dfsSound,
-                    bfsSearchSound, dfsSearchSound};
+                    bfsSearchSound, dfsSearchSound, bidirectionalSearchSound,
+                    greedySearchSound, dijkstraSearchSound, aStarSearchSound};
             for (Clip other : sounds) {
                 if (other != null && other != sound && other.isRunning()) {
                     other.stop();
@@ -886,7 +941,7 @@ public class Main extends JFrame {
         }
     }
 
-    /** Pauses play and displays the completion dialog with a BFS/DFS comparison. */
+    /** Pauses play and displays the completion dialog with all measured searches. */
     private void showMazeCompleted() {
         mazeCompleted = true;
         statusLabel.setText("MAZE COMPLETED!!!");
@@ -902,7 +957,7 @@ public class Main extends JFrame {
         BlockPanel content = new BlockPanel(PANEL_COLOR);
         content.setLayout(new BorderLayout(0, 22));
         content.setBorder(BorderFactory.createEmptyBorder(24, 28, 22, 28));
-        content.setPreferredSize(new Dimension(860, 510));
+        content.setPreferredSize(new Dimension(1180, 590));
 
         JPanel header = new JPanel(new BorderLayout(18, 0));
         header.setOpaque(false);
@@ -913,9 +968,8 @@ public class Main extends JFrame {
         JLabel title = new JLabel("MAZE COMPLETED!!!");
         title.setFont(new Font(UI_FONT, Font.BOLD, 30));
         title.setForeground(new Color(255, 205, 91));
-        String completionMessage = "BFS".equals(completionMethod)
-                ? "BFS FOUND THE EXIT!" : "DFS".equals(completionMethod)
-                        ? "DFS FOUND THE EXIT!" : "YOU FOUND YOUR WAY OUT!";
+        String completionMessage = "MANUAL".equals(completionMethod)
+                ? "YOU FOUND YOUR WAY OUT!" : completionMethod + " FOUND THE EXIT!";
         JLabel subtitle = new JLabel(completionMessage
                 + "  |  MAZE " + maze.length + " x " + maze[0].length);
         subtitle.setFont(new Font(UI_FONT, Font.BOLD, 16));
@@ -928,31 +982,33 @@ public class Main extends JFrame {
         header.add(heading, BorderLayout.CENTER);
         content.add(header, BorderLayout.NORTH);
 
-        JPanel comparison = new JPanel(new GridLayout(5, 3, 8, 8));
+        JPanel comparison = new JPanel(new GridLayout(ALGORITHMS.length + 1, 6, 8, 8));
         comparison.setOpaque(false);
-        comparison.add(createComparisonCell("METRIC", new Color(50, 39, 31), true));
-        comparison.add(createComparisonCell("BFS", new Color(42, 112, 132), true));
-        comparison.add(createComparisonCell("DFS", new Color(91, 73, 132), true));
-        comparison.add(createComparisonCell("EXECUTION TIME", new Color(25, 21, 18), true));
-        comparison.add(createComparisonCell(comparisonMetric(bfsRunResult, "time"),
-                new Color(25, 21, 18), false));
-        comparison.add(createComparisonCell(comparisonMetric(dfsRunResult, "time"),
-                new Color(25, 21, 18), false));
-        comparison.add(createComparisonCell("VISITED CELLS", new Color(25, 21, 18), true));
-        comparison.add(createComparisonCell(comparisonMetric(bfsRunResult, "visited"),
-                new Color(25, 21, 18), false));
-        comparison.add(createComparisonCell(comparisonMetric(dfsRunResult, "visited"),
-                new Color(25, 21, 18), false));
-        comparison.add(createComparisonCell("MEMORY ALLOCATED", new Color(25, 21, 18), true));
-        comparison.add(createComparisonCell(comparisonMetric(bfsRunResult, "memory"),
-                new Color(25, 21, 18), false));
-        comparison.add(createComparisonCell(comparisonMetric(dfsRunResult, "memory"),
-                new Color(25, 21, 18), false));
-        comparison.add(createComparisonCell("PATH LENGTH", new Color(25, 21, 18), true));
-        comparison.add(createComparisonCell(comparisonMetric(bfsRunResult, "path"),
-                new Color(25, 21, 18), false));
-        comparison.add(createComparisonCell(comparisonMetric(dfsRunResult, "path"),
-                new Color(25, 21, 18), false));
+        comparison.add(createComparisonCell("ALGORITHM", new Color(50, 39, 31), true));
+        comparison.add(createComparisonCell("TIME", new Color(50, 39, 31), true));
+        comparison.add(createComparisonCell("VISITED", new Color(50, 39, 31), true));
+        comparison.add(createComparisonCell("ALLOCATED", new Color(50, 39, 31), true));
+        comparison.add(createComparisonCell("STEPS", new Color(50, 39, 31), true));
+        comparison.add(createComparisonCell("COST", new Color(50, 39, 31), true));
+        Color[] algorithmColors = {
+            new Color(42, 112, 132), new Color(91, 73, 132), new Color(37, 105, 91),
+            new Color(126, 91, 43), new Color(111, 76, 126), new Color(53, 100, 145)
+        };
+        for (int index = 0; index < ALGORITHMS.length; index++) {
+            String algorithm = ALGORITHMS[index];
+            RunResult result = runResults.get(algorithm);
+            comparison.add(createComparisonCell(algorithm, algorithmColors[index], true));
+            comparison.add(createComparisonCell(comparisonMetric(result, "time"),
+                    new Color(25, 21, 18), false));
+            comparison.add(createComparisonCell(comparisonMetric(result, "visited"),
+                    new Color(25, 21, 18), false));
+            comparison.add(createComparisonCell(comparisonMetric(result, "memory"),
+                    new Color(25, 21, 18), false));
+            comparison.add(createComparisonCell(comparisonMetric(result, "path"),
+                    new Color(25, 21, 18), false));
+            comparison.add(createComparisonCell(comparisonMetric(result, "cost"),
+                    new Color(25, 21, 18), false));
+        }
         content.add(comparison, BorderLayout.CENTER);
 
         JPanel actions = new JPanel(new BorderLayout(0, 12));
@@ -1016,7 +1072,7 @@ public class Main extends JFrame {
         dialog.setVisible(true);
     }
 
-    /** Creates one styled label cell for the BFS/DFS comparison table. */
+    /** Creates one styled label cell for the algorithm comparison table. */
     private JPanel createComparisonCell(String text, Color background, boolean heading) {
         JPanel cell = new JPanel(new BorderLayout());
         cell.setBackground(background);
@@ -1044,6 +1100,9 @@ public class Main extends JFrame {
         }
         if ("path".equals(metric)) {
             return Integer.toString(result.found ? result.path.size() : 0);
+        }
+        if ("cost".equals(metric)) {
+            return result.found ? Integer.toString(result.totalCost) : "0";
         }
         throw new IllegalArgumentException("Unknown comparison metric: " + metric);
     }
@@ -1095,17 +1154,17 @@ public class Main extends JFrame {
         return card;
     }
 
-    /** Generates a maze of the selected size and resets the display and metrics. */
+    /** Generates a maze and weighted terrain of the selected size, then resets the display. */
     private void generateMaze(int size) {
         stopAnimation();
         mazeCompleted = false;
         completionMethod = "MANUAL";
-        bfsRunResult = null;
-        dfsRunResult = null;
+        runResults.clear();
         maze = MazeGenerator.generate(size);
+        terrainCosts = MazeGenerator.generateTerrainCosts(maze);
         Point start = findMarker('S');
         Point exit = findMarker('E');
-        mazePanel.setMaze(maze, start, exit, null, null);
+        mazePanel.setMaze(maze, terrainCosts, start, exit, null, null);
         clearMetrics();
         statusLabel.setText("Maze generated: " + size + "x" + size
                 + " - use WASD or arrow keys to find the exit.");
@@ -1116,9 +1175,8 @@ public class Main extends JFrame {
         stopAnimation();
         mazeCompleted = false;
         completionMethod = "MANUAL";
-        bfsRunResult = null;
-        dfsRunResult = null;
-        mazePanel.setMaze(maze, findMarker('S'), findMarker('E'), null, null);
+        runResults.clear();
+        mazePanel.setMaze(maze, terrainCosts, findMarker('S'), findMarker('E'), null, null);
         clearMetrics();
         statusLabel.setText("Maze restarted: " + maze.length + "x" + maze[0].length
                 + " - use WASD or arrow keys to find the exit.");
@@ -1130,6 +1188,7 @@ public class Main extends JFrame {
         visitedLabel.setText("Visited Cells: --");
         memoryLabel.setText("Memory Allocated: --");
         pathLabel.setText("Path Length: --");
+        pathCostLabel.setText("Path Cost: --");
     }
 
     /** Runs the selected search in a background worker and starts its animation. */
@@ -1144,7 +1203,7 @@ public class Main extends JFrame {
         clearMetrics();
         generateButton.setEnabled(false);
         bfsButton.setEnabled(false);
-        dfsButton.setEnabled(false);
+        setControlsEnabled(false);
         statusLabel.setText(algorithm + " is calculating...");
         repaint();
 
@@ -1152,7 +1211,8 @@ public class Main extends JFrame {
             @Override
             /** Warms up the search and returns median time and allocation measurements. */
             protected RunResult doInBackground() {
-                return benchmarkSearch(algorithm, maze, findMarker('S'), findMarker('E'));
+                return benchmarkSearch(algorithm, maze, terrainCosts,
+                        findMarker('S'), findMarker('E'));
             }
 
             @Override
@@ -1160,11 +1220,7 @@ public class Main extends JFrame {
             protected void done() {
                 try {
                     RunResult result = get();
-                    if ("BFS".equals(algorithm)) {
-                        bfsRunResult = result;
-                    } else {
-                        dfsRunResult = result;
-                    }
+                    runResults.put(algorithm, result);
                     animateResult(algorithm, result);
                 } catch (Exception exception) {
                     stopAlgorithmLoop();
@@ -1263,6 +1319,7 @@ public class Main extends JFrame {
             memoryLabel.setText(String.format("Memory Allocated: %.3f KB",
                     result.allocatedMemoryBytes / 1024.0));
             pathLabel.setText("Path Length: " + (result.found ? result.path.size() : 0));
+            pathCostLabel.setText("Path Cost: " + (result.found ? result.totalCost : 0));
             if (result.found) {
                 statusLabel.setText("MAZE COMPLETED!!!");
             } else {
@@ -1326,11 +1383,15 @@ public class Main extends JFrame {
         setControlsEnabled(true);
     }
 
-    /** Enables or disables maze generation and both search buttons together. */
+    /** Enables or disables maze generation and all search buttons together. */
     private void setControlsEnabled(boolean enabled) {
         generateButton.setEnabled(enabled);
         bfsButton.setEnabled(enabled);
         dfsButton.setEnabled(enabled);
+        bidirectionalButton.setEnabled(enabled);
+        greedyButton.setEnabled(enabled);
+        dijkstraButton.setEnabled(enabled);
+        aStarButton.setEnabled(enabled);
     }
 
     /** Finds and returns the grid coordinates of the requested marker. */
@@ -1347,11 +1408,11 @@ public class Main extends JFrame {
 
     /** Warms up the search and reports median elapsed time and allocated bytes. */
     private static RunResult benchmarkSearch(String algorithm, char[][] maze,
-                                             Point start, Point exit) {
+                                             int[][] terrainCosts, Point start, Point exit) {
         ThreadMXBean allocationBean = getAllocationBean();
         long threadId = Thread.currentThread().getId();
         for (int run = 0; run < SEARCH_TIMING_WARMUP_RUNS; run++) {
-            runSearch(algorithm, maze, start, exit);
+            runSearch(algorithm, maze, terrainCosts, start, exit);
         }
 
         long[] timeSamples = new long[SEARCH_TIMING_SAMPLE_RUNS];
@@ -1359,7 +1420,7 @@ public class Main extends JFrame {
         RunResult result = null;
         for (int run = 0; run < SEARCH_TIMING_SAMPLE_RUNS; run++) {
             long allocatedBefore = allocationBean.getThreadAllocatedBytes(threadId);
-            result = runSearch(algorithm, maze, start, exit);
+            result = runSearch(algorithm, maze, terrainCosts, start, exit);
             allocationSamples[run] = allocationBean.getThreadAllocatedBytes(threadId)
                     - allocatedBefore;
             timeSamples[run] = result.executionTimeNanos;
@@ -1370,7 +1431,7 @@ public class Main extends JFrame {
         int medianIndex = SEARCH_TIMING_SAMPLE_RUNS / 2;
         return new RunResult(result.visitedCount, timeSamples[medianIndex],
                 allocationSamples[medianIndex], result.visitedOrder,
-                result.path, result.found);
+                result.path, result.found, result.totalCost);
     }
 
     /** Returns the JVM bean used to measure allocations on the current search thread. */
@@ -1392,27 +1453,38 @@ public class Main extends JFrame {
         return allocationBean;
     }
 
-    /** Dispatches one BFS or DFS run for the selected algorithm. */
+    /** Dispatches a search run for the selected algorithm. */
     private static RunResult runSearch(String algorithm, char[][] maze,
-                                       Point start, Point exit) {
+                                       int[][] terrainCosts, Point start, Point exit) {
         if ("BFS".equals(algorithm)) {
-            return solveBFS(maze, start, exit);
+            return solveBFS(maze, terrainCosts, start, exit);
         }
-        return solveDFS(maze, start, exit);
+        if ("DFS".equals(algorithm)) {
+            return solveDFS(maze, terrainCosts, start, exit);
+        }
+        if ("BIDIRECTIONAL BFS".equals(algorithm)) {
+            return solveBidirectionalBFS(maze, terrainCosts, start, exit);
+        }
+        if ("GREEDY BEST-FIRST".equals(algorithm)) {
+            return solvePrioritySearch(maze, terrainCosts, start, exit, true, false);
+        }
+        if ("DIJKSTRA".equals(algorithm)) {
+            return solvePrioritySearch(maze, terrainCosts, start, exit, false, false);
+        }
+        if ("A*".equals(algorithm)) {
+            return solvePrioritySearch(maze, terrainCosts, start, exit, false, true);
+        }
+        throw new IllegalArgumentException("Unknown search algorithm: " + algorithm);
     }
 
     /** Searches the maze breadth-first and returns its visited order, path, and metrics. */
-    private static RunResult solveBFS(char[][] maze, Point start, Point exit) {
+    private static RunResult solveBFS(char[][] maze, int[][] terrainCosts,
+                                      Point start, Point exit) {
         long startTime = System.nanoTime();
         int rows = maze.length;
         int cols = maze[0].length;
         boolean[][] visited = new boolean[rows][cols];
-        int[][] parent = new int[rows][cols];
-        for (int row = 0; row < rows; row++) {
-            for (int col = 0; col < cols; col++) {
-                parent[row][col] = -1;
-            }
-        }
+        int[][] parent = createParentGrid(rows, cols);
 
         // A FIFO queue explores cells by distance, so the first found path is shortest.
         Queue<Point> queue = new ArrayDeque<Point>();
@@ -1437,23 +1509,19 @@ public class Main extends JFrame {
             }
         }
 
-        List<Point> path = found ? reconstructPath(start, exit, parent, cols) : new ArrayList<Point>();
-        long elapsed = System.nanoTime() - startTime;
-        return new RunResult(visitedOrder.size(), elapsed, 0, visitedOrder, path, found);
+        List<Point> path = found
+                ? reconstructPath(start, exit, parent, cols) : new ArrayList<Point>();
+        return createRunResult(startTime, visitedOrder, path, found, terrainCosts);
     }
 
     /** Searches the maze depth-first and returns its visited order, path, and metrics. */
-    private static RunResult solveDFS(char[][] maze, Point start, Point exit) {
+    private static RunResult solveDFS(char[][] maze, int[][] terrainCosts,
+                                      Point start, Point exit) {
         long startTime = System.nanoTime();
         int rows = maze.length;
         int cols = maze[0].length;
         boolean[][] visited = new boolean[rows][cols];
-        int[][] parent = new int[rows][cols];
-        for (int row = 0; row < rows; row++) {
-            for (int col = 0; col < cols; col++) {
-                parent[row][col] = -1;
-            }
-        }
+        int[][] parent = createParentGrid(rows, cols);
 
         // A LIFO stack follows one branch deeply before returning to alternatives.
         Stack<SearchFrame> stack = new Stack<SearchFrame>();
@@ -1484,9 +1552,165 @@ public class Main extends JFrame {
             }
         }
 
-        List<Point> path = found ? reconstructPath(start, exit, parent, cols) : new ArrayList<Point>();
-        long elapsed = System.nanoTime() - startTime;
-        return new RunResult(visitedOrder.size(), elapsed, 0, visitedOrder, path, found);
+        List<Point> path = found
+                ? reconstructPath(start, exit, parent, cols) : new ArrayList<Point>();
+        return createRunResult(startTime, visitedOrder, path, found, terrainCosts);
+    }
+
+    /** Searches outward from both endpoints and joins the two shortest-path trees. */
+    private static RunResult solveBidirectionalBFS(char[][] maze, int[][] terrainCosts,
+                                                   Point start, Point exit) {
+        long startTime = System.nanoTime();
+        int rows = maze.length;
+        int cols = maze[0].length;
+        boolean[][] fromStart = new boolean[rows][cols];
+        boolean[][] fromExit = new boolean[rows][cols];
+        int[][] startParent = createParentGrid(rows, cols);
+        int[][] exitParent = createParentGrid(rows, cols);
+        boolean[][] recorded = new boolean[rows][cols];
+        List<Point> visitedOrder = new ArrayList<Point>();
+        Queue<Point> startQueue = new ArrayDeque<Point>();
+        Queue<Point> exitQueue = new ArrayDeque<Point>();
+        startQueue.add(start);
+        exitQueue.add(exit);
+        fromStart[start.row][start.col] = true;
+        fromExit[exit.row][exit.col] = true;
+        Point meeting = null;
+        boolean expandStart = true;
+
+        while (!startQueue.isEmpty() && !exitQueue.isEmpty() && meeting == null) {
+            Queue<Point> queue = expandStart ? startQueue : exitQueue;
+            boolean[][] ownVisited = expandStart ? fromStart : fromExit;
+            boolean[][] otherVisited = expandStart ? fromExit : fromStart;
+            int[][] ownParent = expandStart ? startParent : exitParent;
+            int layerSize = queue.size();
+
+            for (int index = 0; index < layerSize && meeting == null; index++) {
+                Point current = queue.remove();
+                recordVisited(current, recorded, visitedOrder);
+                for (Point next : neighbors(current, rows, cols)) {
+                    if (maze[next.row][next.col] == '#' || ownVisited[next.row][next.col]) {
+                        continue;
+                    }
+                    ownVisited[next.row][next.col] = true;
+                    ownParent[next.row][next.col] = encode(current.row, current.col, cols);
+                    queue.add(next);
+                    if (otherVisited[next.row][next.col]) {
+                        meeting = next;
+                        recordVisited(next, recorded, visitedOrder);
+                        break;
+                    }
+                }
+            }
+            expandStart = !expandStart;
+        }
+
+        List<Point> path = new ArrayList<Point>();
+        if (meeting != null) {
+            path = reconstructPath(start, meeting, startParent, cols);
+            int code = exitParent[meeting.row][meeting.col];
+            while (code >= 0) {
+                Point point = new Point(code / cols, code % cols);
+                path.add(point);
+                if (point.row == exit.row && point.col == exit.col) {
+                    break;
+                }
+                code = exitParent[point.row][point.col];
+            }
+        }
+        return createRunResult(startTime, visitedOrder, path, meeting != null, terrainCosts);
+    }
+
+    /** Uses a priority queue for Greedy Best-First, Dijkstra, and A* searches. */
+    private static RunResult solvePrioritySearch(char[][] maze, int[][] terrainCosts,
+                                                 Point start, Point exit, boolean greedy,
+                                                 boolean useHeuristic) {
+        long startTime = System.nanoTime();
+        int rows = maze.length;
+        int cols = maze[0].length;
+        int[][] bestCost = new int[rows][cols];
+        int[][] parent = createParentGrid(rows, cols);
+        boolean[][] closed = new boolean[rows][cols];
+        for (int[] row : bestCost) {
+            Arrays.fill(row, Integer.MAX_VALUE);
+        }
+
+        PriorityQueue<SearchNode> frontier = new PriorityQueue<SearchNode>(
+                Comparator.comparingInt((SearchNode node) -> node.priority)
+                        .thenComparingInt(node -> node.heuristic));
+        List<Point> visitedOrder = new ArrayList<Point>();
+        bestCost[start.row][start.col] = 0;
+        int startHeuristic = manhattanDistance(start, exit);
+        int startPriority = greedy || useHeuristic ? startHeuristic : 0;
+        frontier.add(new SearchNode(start, 0, startPriority, startHeuristic));
+        boolean found = false;
+
+        while (!frontier.isEmpty()) {
+            SearchNode node = frontier.remove();
+            Point current = node.point;
+            if (closed[current.row][current.col]
+                    || node.cost != bestCost[current.row][current.col]) {
+                continue;
+            }
+            closed[current.row][current.col] = true;
+            visitedOrder.add(current);
+            if (current.row == exit.row && current.col == exit.col) {
+                found = true;
+                break;
+            }
+
+            for (Point next : neighbors(current, rows, cols)) {
+                if (maze[next.row][next.col] == '#' || closed[next.row][next.col]) {
+                    continue;
+                }
+                int nextCost = node.cost + terrainCosts[next.row][next.col];
+                if (nextCost >= bestCost[next.row][next.col]) {
+                    continue;
+                }
+                bestCost[next.row][next.col] = nextCost;
+                parent[next.row][next.col] = encode(current.row, current.col, cols);
+                int heuristic = manhattanDistance(next, exit);
+                int priority = greedy ? heuristic
+                        : nextCost + (useHeuristic ? heuristic : 0);
+                frontier.add(new SearchNode(next, nextCost, priority, heuristic));
+            }
+        }
+
+        List<Point> path = found
+                ? reconstructPath(start, exit, parent, cols) : new ArrayList<Point>();
+        return createRunResult(startTime, visitedOrder, path, found, terrainCosts);
+    }
+
+    private static int[][] createParentGrid(int rows, int cols) {
+        int[][] parent = new int[rows][cols];
+        for (int[] row : parent) {
+            Arrays.fill(row, -1);
+        }
+        return parent;
+    }
+
+    private static void recordVisited(Point point, boolean[][] recorded,
+                                      List<Point> visitedOrder) {
+        if (!recorded[point.row][point.col]) {
+            recorded[point.row][point.col] = true;
+            visitedOrder.add(point);
+        }
+    }
+
+    private static int manhattanDistance(Point first, Point second) {
+        return Math.abs(first.row - second.row) + Math.abs(first.col - second.col);
+    }
+
+    private static RunResult createRunResult(long startTime, List<Point> visitedOrder,
+                                             List<Point> path, boolean found,
+                                             int[][] terrainCosts) {
+        int totalCost = 0;
+        for (int index = 1; index < path.size(); index++) {
+            Point point = path.get(index);
+            totalCost += terrainCosts[point.row][point.col];
+        }
+        return new RunResult(visitedOrder.size(), System.nanoTime() - startTime, 0,
+                visitedOrder, path, found, totalCost);
     }
 
     /** Returns the in-bounds neighboring cells in up, right, down, left order. */
@@ -1545,16 +1769,32 @@ public class Main extends JFrame {
         final List<Point> visitedOrder;
         final List<Point> path;
         final boolean found;
+        final int totalCost;
 
         /** Stores the search result, including route details and performance measurements. */
         RunResult(int visitedCount, long executionTimeNanos, long allocatedMemoryBytes,
-                  List<Point> visitedOrder, List<Point> path, boolean found) {
+                  List<Point> visitedOrder, List<Point> path, boolean found, int totalCost) {
             this.visitedCount = visitedCount;
             this.executionTimeNanos = executionTimeNanos;
             this.allocatedMemoryBytes = allocatedMemoryBytes;
             this.visitedOrder = visitedOrder;
             this.path = path;
             this.found = found;
+            this.totalCost = totalCost;
+        }
+    }
+
+    static class SearchNode {
+        final Point point;
+        final int cost;
+        final int priority;
+        final int heuristic;
+
+        SearchNode(Point point, int cost, int priority, int heuristic) {
+            this.point = point;
+            this.cost = cost;
+            this.priority = priority;
+            this.heuristic = heuristic;
         }
     }
 
@@ -1573,6 +1813,7 @@ public class Main extends JFrame {
 
     static class MazePanel extends JPanel {
         private char[][] maze;
+        private int[][] terrainCosts;
         private Point start;
         private Point exit;
         private Point player;
@@ -1587,9 +1828,10 @@ public class Main extends JFrame {
         }
 
         /** Replaces the displayed maze and clears or initializes its overlays. */
-        void setMaze(char[][] maze, Point start, Point exit,
+        void setMaze(char[][] maze, int[][] terrainCosts, Point start, Point exit,
                      Set<Integer> visited, Set<Integer> path) {
             this.maze = maze;
+            this.terrainCosts = terrainCosts;
             this.start = start;
             this.exit = exit;
             this.player = start;
@@ -1657,6 +1899,12 @@ public class Main extends JFrame {
                         drawing.fillRect(x, y, cellRight - x, cellBottom - y);
                     } else if (visited.contains(code)) {
                         drawing.setColor(new Color(65, 153, 183));
+                        drawing.fillRect(x, y, cellRight - x, cellBottom - y);
+                    } else if (terrainCosts[row][col] >= 7) {
+                        drawing.setColor(new Color(151, 87, 43));
+                        drawing.fillRect(x, y, cellRight - x, cellBottom - y);
+                    } else if (terrainCosts[row][col] > 1) {
+                        drawing.setColor(new Color(48, 91, 62));
                         drawing.fillRect(x, y, cellRight - x, cellBottom - y);
                     } else {
                         drawing.setColor(Color.BLACK);
@@ -1859,6 +2107,34 @@ public class Main extends JFrame {
             maze[start.row][start.col] = 'S';
             maze[finish][finish] = 'E';
             return maze;
+        }
+
+        /** Assigns higher entry costs to a randomized subset of open maze cells. */
+        static int[][] generateTerrainCosts(char[][] maze) {
+            int[][] costs = new int[maze.length][maze[0].length];
+            List<Point> eligible = new ArrayList<Point>();
+            for (int row = 0; row < maze.length; row++) {
+                for (int col = 0; col < maze[0].length; col++) {
+                    costs[row][col] = 1;
+                    if (maze[row][col] != '#' && maze[row][col] != 'S'
+                            && maze[row][col] != 'E') {
+                        eligible.add(new Point(row, col));
+                        double chance = RANDOM.nextDouble();
+                        if (chance < 0.06) {
+                            costs[row][col] = 7;
+                        } else if (chance < 0.24) {
+                            costs[row][col] = 3;
+                        }
+                    }
+                }
+            }
+            if (!eligible.isEmpty()) {
+                Point guaranteedTerrain = eligible.get(RANDOM.nextInt(eligible.size()));
+                if (costs[guaranteedTerrain.row][guaranteedTerrain.col] == 1) {
+                    costs[guaranteedTerrain.row][guaranteedTerrain.col] = 3;
+                }
+            }
+            return costs;
         }
 
         /** Opens a randomized subset of internal walls between existing corridors. */
