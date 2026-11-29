@@ -39,7 +39,7 @@ The colors indicate:
 - Berry gray: wall
 - Mint green: start
 - Rose pink: exit
-- White: open cell
+- Black: open floor
 - Sky blue: visited cell
 - Star gold: final path
 
@@ -74,4 +74,5 @@ Main.java             Swing UI, maze generation, searches, drawing, and metrics
 run.bat               Compiles Main.java and launches the program
 README.md             Project and lesson documentation
 ALGORITHM_LOGIC.md    Standalone algorithm explanations; not used by the game
+AlgorithmLogic.java   Standalone Java examples for maze generation and searches
 ```

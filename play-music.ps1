@@ -6,12 +6,17 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$PauseSignalPath,
     [Parameter(Mandatory = $true)]
-    [string]$DuckSignalPath
+    [string]$DuckSignalPath,
+    [Parameter(Mandatory = $true)]
+    [long]$ParentProcessId,
+    [Parameter(Mandatory = $true)]
+    [long]$ParentJvmStartTime
 )
 
 $ErrorActionPreference = 'Stop'
 $player = $null
 $isPaused = $false
+$unixEpoch = [datetime]::SpecifyKind([datetime]'1970-01-01', [DateTimeKind]::Utc)
 
 try {
     $resolvedAudioPath = (Resolve-Path -LiteralPath $AudioPath).Path
@@ -25,6 +30,16 @@ try {
     $player.Play()
 
     while (-not (Test-Path -LiteralPath $StopSignalPath)) {
+        $parentProcess = Get-Process -Id $ParentProcessId -ErrorAction SilentlyContinue
+        if ($null -eq $parentProcess) {
+            break
+        }
+        $parentStartTimeUtc = $parentProcess.StartTime.ToUniversalTime()
+        $parentStartTime = [long]($parentStartTimeUtc.Subtract($unixEpoch).TotalMilliseconds)
+        if ([Math]::Abs($parentStartTime - $ParentJvmStartTime) -gt 10000) {
+            break
+        }
+
         $shouldPause = Test-Path -LiteralPath $PauseSignalPath
         if ($shouldPause -and -not $isPaused) {
             $player.Pause()

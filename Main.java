@@ -140,6 +140,21 @@ public class Main extends JFrame {
         setSize(1360, 820);
         setMinimumSize(new Dimension(1320, 740));
         setLocationRelativeTo(null);
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            stopMusic();
+            stopCompletionSound();
+            stopAlgorithmLoop();
+            closeSound(movementSound);
+            closeSound(buttonSound);
+            closeSound(bfsSound);
+            closeSound(dfsSound);
+            closeSound(bfsSearchSound);
+            closeSound(dfsSearchSound);
+            closeSound(bidirectionalSearchSound);
+            closeSound(greedySearchSound);
+            closeSound(dijkstraSearchSound);
+            closeSound(aStarSearchSound);
+        }, "maze-audio-shutdown"));
         buildLayout();
         generateMaze((Integer) sizeCombo.getSelectedItem());
         initializeMovementSound();
@@ -527,7 +542,9 @@ public class Main extends JFrame {
                     audioFile.getAbsolutePath(),
                     stopSignal.getAbsolutePath(),
                     pauseSignal.getAbsolutePath(),
-                    duckSignal.getAbsolutePath())
+                    duckSignal.getAbsolutePath(),
+                    Long.toString(getCurrentJvmProcessId()),
+                    Long.toString(ManagementFactory.getRuntimeMXBean().getStartTime()))
                     .redirectErrorStream(true)
                     .start();
             musicProcess = process;
@@ -544,6 +561,20 @@ public class Main extends JFrame {
             setMusicButtonState("Music: Off", true);
             statusLabel.setText("Could not start background music: "
                     + exception.getMessage());
+        }
+    }
+
+    /** Returns the current JVM process ID for the external music player's lifetime check. */
+    private long getCurrentJvmProcessId() throws IOException {
+        String runtimeName = ManagementFactory.getRuntimeMXBean().getName();
+        int separator = runtimeName.indexOf('@');
+        if (separator <= 0) {
+            throw new IOException("Could not determine the Java process ID.");
+        }
+        try {
+            return Long.parseLong(runtimeName.substring(0, separator));
+        } catch (NumberFormatException exception) {
+            throw new IOException("Could not determine the Java process ID.", exception);
         }
     }
 
@@ -614,7 +645,7 @@ public class Main extends JFrame {
             if (stopSignal != null && !stopSignal.createNewFile()) {
                 throw new IOException("Could not signal the music player to stop.");
             }
-            if (!process.waitFor(3, TimeUnit.SECONDS)) {
+            if (!process.waitFor(500, TimeUnit.MILLISECONDS)) {
                 process.destroyForcibly();
                 process.waitFor(1, TimeUnit.SECONDS);
             }
@@ -1812,6 +1843,9 @@ public class Main extends JFrame {
     }
 
     static class MazePanel extends JPanel {
+        private static final Color FINAL_PATH_COLOR = new Color(255, 210, 79);
+        private static final Color OPEN_FLOOR_COLOR = Color.BLACK;
+
         private char[][] maze;
         private int[][] terrainCosts;
         private Point start;
@@ -1895,19 +1929,13 @@ public class Main extends JFrame {
                         drawing.setColor(new Color(174, 48, 34));
                         drawing.fillRect(x, y, cellRight - x, cellBottom - y);
                     } else if (path.contains(code)) {
-                        drawing.setColor(new Color(247, 190, 53));
+                        drawing.setColor(FINAL_PATH_COLOR);
                         drawing.fillRect(x, y, cellRight - x, cellBottom - y);
                     } else if (visited.contains(code)) {
                         drawing.setColor(new Color(65, 153, 183));
                         drawing.fillRect(x, y, cellRight - x, cellBottom - y);
-                    } else if (terrainCosts[row][col] >= 7) {
-                        drawing.setColor(new Color(151, 87, 43));
-                        drawing.fillRect(x, y, cellRight - x, cellBottom - y);
-                    } else if (terrainCosts[row][col] > 1) {
-                        drawing.setColor(new Color(48, 91, 62));
-                        drawing.fillRect(x, y, cellRight - x, cellBottom - y);
                     } else {
-                        drawing.setColor(Color.BLACK);
+                        drawing.setColor(OPEN_FLOOR_COLOR);
                         drawing.fillRect(x, y, cellRight - x, cellBottom - y);
                     }
                 }
