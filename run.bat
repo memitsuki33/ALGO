@@ -2,18 +2,32 @@
 setlocal
 cd /d "%~dp0"
 
-echo Compiling Main.java...
-javac Main.java
+where javac >nul 2>nul
 if errorlevel 1 (
-    echo.
-    echo Compilation failed. Make sure JDK 8 or newer is installed and "javac" is in PATH.
+    echo Java Development Kit not found. Install a JDK and add it to PATH.
     pause
     exit /b 1
 )
 
-echo Running Maze Escape...
-echo.
-java Main
+where java >nul 2>nul
+if errorlevel 1 (
+    echo Java runtime not found. Install a JDK and add it to PATH.
+    pause
+    exit /b 1
+)
 
-echo.
-pause
+javac -encoding UTF-8 Main.java
+if errorlevel 1 (
+    echo Compilation failed.
+    pause
+    exit /b 1
+)
+
+java Main
+if errorlevel 1 (
+    echo The application exited with an error.
+    pause
+    exit /b 1
+)
+
+endlocal
